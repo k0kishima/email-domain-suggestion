@@ -1,0 +1,12 @@
+{
+  // Used by vite-plugin-dts to emit the published type declarations: the
+  // library sources only, without the tests.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}
