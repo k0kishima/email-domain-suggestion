@@ -1,0 +1,115 @@
+name: Release
+
+# What it does
+#   On every push to main, after the same checks as CI pass:
+#   (1) if the `version` in package.json is not on npm yet, run `npm publish`;
+#   (2) if the tag `v<version>` does not exist on the remote yet, create it,
+#       push it, and create a GitHub Release with generated notes.
+#   A push that does not bump the version does nothing past the checks.
+#
+# Authentication
+#   npm Trusted Publishing (OIDC) through `id-token: write`; no npm token is
+#   stored in the repository. Provenance is attached automatically.
+#   Prerequisite: on npmjs.com, in the package settings, register a Trusted
+#   Publisher with: GitHub Actions / k0kishima / email-domain-suggestion /
+#   release.yml.
+#
+# First release
+#   A Trusted Publisher can only be registered for a package that already
+#   exists on npm, so the very first version (0.1.0) is published by hand from
+#   a local checkout with `npm publish`. Every later version is published by
+#   this workflow.
+#
+# Why (1) and (2) have separate conditions
+#   With a single "not on npm yet" condition, the version published by hand
+#   would never get its tag and GitHub Release, because by the time this
+#   workflow runs that version is already on npm. Checking the tag on its own
+#   lets this workflow tag the hand-published version too, and lets a run that
+#   published but failed before tagging finish the job when it is re-run.
+#   If `npm view` fails for a reason other than "not found" (e.g. a network
+#   error), step (1) attempts to publish and npm rejects the duplicate version,
+#   so the failure is loud rather than silent.
+
+on:
+  push:
+    branches: [main]
+
+# Never run two releases at once and never cancel one half-way through
+# (a cancelled run could leave a published version without its tag).
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the tag and create the GitHub Release
+      id-token: write # npm Trusted Publishing (OIDC)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # No `version`: taken from the `packageManager` field of package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      # Trusted Publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest
+
+      - run: pnpm install --frozen-lockfile
+
+      # The same checks as CI, so nothing is published that CI would reject.
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm test:dist
+
+      - name: Resolve version, publish state and tag state
+        id: state
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v$VERSION"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$NAME@$VERSION is already on npm. Skipping publish."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$NAME@$VERSION is not on npm. Will publish."
+          fi
+
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "tagged=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Tag $TAG already exists. Skipping tag and GitHub Release."
+          else
+            echo "tagged=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Tag $TAG does not exist. Will tag and create a GitHub Release."
+          fi
+
+      # (1) Authenticated through the OIDC id-token; no token is needed.
+      - name: Publish to npm (Trusted Publishing)
+        if: steps.state.outputs.published == 'false'
+        run: npm publish
+
+      # (2) Runs independently of (1); see the header comment.
+      - name: Create the tag and the GitHub Release
+        if: steps.state.outputs.tagged == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.state.outputs.tag }}
+        run: |
+          git tag "$TAG"
+          git push origin "$TAG"
+          gh release create "$TAG" --title "$TAG" --generate-notes
