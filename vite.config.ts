@@ -20,7 +20,11 @@ export default defineConfig({
   plugins: [
     dts({
       tsconfigPath: "./tsconfig.build.json",
-      rollupTypes: true,
+      // Bundle all declarations into a single dist/index.d.ts (api-extractor;
+      // this option was called `rollupTypes` before vite-plugin-dts 5). A
+      // single file has no extensionless relative imports, which consumers
+      // using `moduleResolution: "node16"` could not resolve.
+      bundleTypes: true,
       exclude: ["src/**/*.test.ts"],
     }),
   ],
