@@ -163,12 +163,12 @@ describe("createEmailDomainSuggester with custom presets", () => {
   it("prefers the preset listed first when a typo is one edit from two targets", () => {
     const abc = { targets: ["abc.test"] };
     const abd = { targets: ["abd.test"] };
-    expect(createEmailDomainSuggester({ presets: [abc, abd] })("x@ab.test")).toBe(
-      "x@abc.test",
-    );
-    expect(createEmailDomainSuggester({ presets: [abd, abc] })("x@ab.test")).toBe(
-      "x@abd.test",
-    );
+    expect(
+      createEmailDomainSuggester({ presets: [abc, abd] })("x@ab.test"),
+    ).toBe("x@abc.test");
+    expect(
+      createEmailDomainSuggester({ presets: [abd, abc] })("x@ab.test"),
+    ).toBe("x@abd.test");
   });
 
   it.each(["a@gnail.com", "a@gmail.com", "a@yahoo.co.pj", "", "someone"])(

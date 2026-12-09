@@ -43,7 +43,9 @@ describe.each(presetEntries)("%s", (_name, preset) => {
 
   it("only accepts domains exactly one edit from one of its own targets", () => {
     for (const domain of accepted) {
-      const near = targets.filter((target) => editDistance(domain, target) === 1);
+      const near = targets.filter(
+        (target) => editDistance(domain, target) === 1,
+      );
       expect(near, domain).not.toEqual([]);
     }
   });
